@@ -107,7 +107,8 @@ extension AnyTransition {
 
 /// 全屏遮罩：独立成一层，只淡入淡出。
 /// 遮罩一旦跟着卡片缩放，屏幕四边会露出未被压暗的区域，就是先前录屏里那一下「闪屏」。
-private struct PickerDimming: View {
+/// 记一笔页与编辑页共用，因此不能用 private（Swift 的 private 是文件级作用域）。
+struct PickerDimming: View {
     let onTap: () -> Void
 
     var body: some View {
