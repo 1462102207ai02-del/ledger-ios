@@ -91,6 +91,30 @@ struct CenteredPickerDialog: View {
 
     @State private var query = ""
     @State private var customName = ""
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 卡片底色刻意不用 Material。
+    /// iOS 15 下 .regularMaterial 参与 opacity/scale 过渡时，中间帧会先渲染成
+    /// 一层能看穿背后表单的毛玻璃，视觉上就是「闪一下屏」；同时 Material 的
+    /// vibrancy 会把 systemGray6 这类语义灰在浅色下抬成接近背景色，
+    /// 于是选项按钮底色「消失」，深色下却正常。改用明确的动态色，两种外观都稳定。
+    private var cardFill: Color {
+        colorScheme == .dark
+            ? Color(red: 0.11, green: 0.11, blue: 0.12)
+            : .white
+    }
+
+    /// 选项、搜索框、关闭按钮的统一底色：绝对 RGB，不依赖语义色解析。
+    /// 浅色 #E5E5EA 压在白卡片上、深色 #2C2C2E 压在深灰卡片上，两端都有可见对比。
+    private var chipFill: Color {
+        colorScheme == .dark
+            ? Color(red: 0.17, green: 0.17, blue: 0.18)
+            : Color(red: 0.90, green: 0.90, blue: 0.92)
+    }
+
+    /// 极淡描边：即使底色与卡片很接近，按钮边界也不会「看不见」。
+    private var chipStroke: Color { Color.primary.opacity(0.07) }
+    private var cardStroke: Color { Color.primary.opacity(0.10) }
 
     private var filtered: [PickerOption] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -104,9 +128,12 @@ struct CenteredPickerDialog: View {
 
     var body: some View {
         ZStack {
-            // 半透明遮罩：点空白处即可关闭
+            // 半透明遮罩：点空白处即可关闭。
+            // 遮罩与卡片只做淡入淡出，绝不参与缩放 —— 全屏遮罩一旦跟着 scale，
+            // 四边会瞬间露出未被压暗的区域，就是录屏里那一下「闪屏」。
             Color.black.opacity(0.38)
                 .ignoresSafeArea()
+                .contentShape(Rectangle())
                 .onTapGesture { onClose() }
 
             VStack(spacing: 0) {
@@ -119,22 +146,18 @@ struct CenteredPickerDialog: View {
             }
             .frame(maxWidth: 420)
             .background(
-                ZStack {
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(.regularMaterial)
-                    RoundedRectangle(cornerRadius: 20, style: .continuous)
-                        .fill(Color(.systemBackground).opacity(0.55))
-                }
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
+                    .fill(cardFill)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(Color(.systemGray4).opacity(0.7), lineWidth: 0.5)
+                    .stroke(cardStroke, lineWidth: 0.5)
             )
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
             .shadow(color: Color.black.opacity(0.2), radius: 24, x: 0, y: 10)
             .padding(.horizontal, 24)
         }
-        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        .transition(.opacity)
     }
 
     private var header: some View {
@@ -146,7 +169,7 @@ struct CenteredPickerDialog: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.secondary)
                     .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color(.systemGray5)))
+                    .background(Circle().fill(chipFill))
             }
             .buttonStyle(.plain)
         }
@@ -175,7 +198,7 @@ struct CenteredPickerDialog: View {
         .padding(.vertical, 9)
         .background(
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(Color(.systemGray6))
+                .fill(chipFill)
         )
         .padding(.horizontal, 16)
         .padding(.bottom, 12)
@@ -214,12 +237,14 @@ struct CenteredPickerDialog: View {
                                     RoundedRectangle(cornerRadius: 9, style: .continuous)
                                         .fill(selected == option.name
                                               ? Color.accentColor.opacity(0.16)
-                                              : Color(.systemGray6))
+                                              : chipFill)
                                 )
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .stroke(selected == option.name ? Color.accentColor : Color.clear,
-                                                lineWidth: 1.5)
+                                        .stroke(selected == option.name
+                                                ? Color.accentColor
+                                                : chipStroke,
+                                                lineWidth: selected == option.name ? 1.5 : 0.5)
                                 )
                         }
                         .buttonStyle(.plain)
@@ -450,7 +475,7 @@ struct AddRecordView: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: activePicker != nil)
+        .animation(.easeInOut(duration: 0.16), value: activePicker != nil)
     }
 
     private func setupDefaults() {

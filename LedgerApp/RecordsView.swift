@@ -432,7 +432,7 @@ struct RecordEditorView: View {
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.18), value: activePicker != nil)
+        .animation(.easeInOut(duration: 0.16), value: activePicker != nil)
     }
 
     private func save() {
