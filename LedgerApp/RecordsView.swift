@@ -263,6 +263,8 @@ private struct RecordRow: View {
 struct RecordEditorView: View {
     @EnvironmentObject var store: DataStore
     @Environment(\.dismiss) private var dismiss
+    /// 系统「减弱动态效果」开启时不播弹簧，符合无障碍约定。
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let original: Transaction
 
@@ -339,7 +341,7 @@ struct RecordEditorView: View {
                     PickerEntryButton(title: categoryName,
                                       count: availableCategories.count,
                                       systemImage: "square.grid.2x2") {
-                        activePicker = .category
+                        openPicker(.category)
                     }
                 }
 
@@ -355,7 +357,7 @@ struct RecordEditorView: View {
                     PickerEntryButton(title: paymentName,
                                       count: availableMethods.count,
                                       systemImage: type.methodGroup.systemImage) {
-                        activePicker = .method
+                        openPicker(.method)
                     }
                 }
 
@@ -410,9 +412,13 @@ struct RecordEditorView: View {
         .overlay(pickerOverlay)
     }
 
-    /// 半透明居中选择弹窗：与记一笔页共用同一个组件。
+    /// 半透明居中选择弹窗：与记一笔页共用同一套组件与动效。
+    /// 遮罩与卡片平级分层，各自 transition；动画由 openPicker/closePicker 显式驱动。
     private var pickerOverlay: some View {
         ZStack {
+            if activePicker != nil {
+                PickerDimming(onTap: { closePicker() })
+            }
             if let kind = activePicker {
                 switch kind {
                 case .category:
@@ -420,19 +426,29 @@ struct RecordEditorView: View {
                         title: "选择项目",
                         options: availableCategories.map { PickerOption(name: $0.name) },
                         selected: $categoryName,
-                        onClose: { activePicker = nil }
+                        onClose: { closePicker() }
                     )
                 case .method:
                     CenteredPickerDialog(
                         title: "选择\(methodTitle)",
                         options: methodOptions,
                         selected: $paymentName,
-                        onClose: { activePicker = nil }
+                        onClose: { closePicker() }
                     )
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.16), value: activePicker != nil)
+    }
+
+    /// 与记一笔页一致：转场由 state 变更处的 withAnimation 显式驱动。
+    private func openPicker(_ kind: PickerKind) {
+        let anim: Animation? = reduceMotion ? nil : PickerMotion.appear
+        withAnimation(anim) { activePicker = kind }
+    }
+
+    private func closePicker() {
+        let anim: Animation? = reduceMotion ? nil : PickerMotion.disappear
+        withAnimation(anim) { activePicker = nil }
     }
 
     private func save() {

@@ -80,8 +80,48 @@ struct PickerEntryButton: View {
     }
 }
 
-// MARK: - 半透明居中选择弹窗
-/// 自定义 overlay：一层半透明遮罩 + 一张居中卡片。
+// MARK: - 弹窗动效规格（记一笔页与编辑页共用）
+/// 依据 Apple 动效约定：
+/// - 静止出现的卡片由「弹簧」驱动，而不是固定时长的 easeInOut；
+/// - 阻尼比接近 1.0（临界阻尼），因为菜单／弹窗淡入时过冲是错的，
+///   只有手势带动量的场景才该 bounce；
+/// - 打开慢、关闭快，节奏与系统 Sheet（约 400ms / 300ms）一致。
+enum PickerMotion {
+    /// 打开：平滑减速、几乎无回弹，带一点「浮起」的重量感。
+    static let appear: Animation = .spring(response: 0.38, dampingFraction: 0.92)
+    /// 关闭：更干脆，完全临界阻尼。
+    static let disappear: Animation = .spring(response: 0.26, dampingFraction: 1.0)
+}
+
+extension AnyTransition {
+    /// 卡片浮现：从 0.92 倍放大到 1 并淡入。
+    /// 幅度刻意克制 —— 系统 alert／卡片只做很小的缩放，幅度一大就「弹」了。
+    /// 移除时缩到 0.96 并淡出，不做位移，避免与居中布局冲突。
+    static var cardAppear: AnyTransition {
+        .asymmetric(
+            insertion: .opacity.combined(with: .scale(scale: 0.92)),
+            removal: .opacity.combined(with: .scale(scale: 0.96))
+        )
+    }
+}
+
+/// 全屏遮罩：独立成一层，只淡入淡出。
+/// 遮罩一旦跟着卡片缩放，屏幕四边会露出未被压暗的区域，就是先前录屏里那一下「闪屏」。
+private struct PickerDimming: View {
+    let onTap: () -> Void
+
+    var body: some View {
+        Color.black.opacity(0.38)
+            .ignoresSafeArea()
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onTap)
+            .transition(.opacity)
+    }
+}
+
+// MARK: - 居中选择弹窗（卡片本体）
+/// 只负责卡片内容；遮罩由外层的 PickerDimming 单独承担。
+/// 两者平级插入才能各自 transition，避免相互干扰。
 /// 卡片内是纯文字平铺选项、搜索框，以及一个可现场输入自定义项目的区域。
 struct CenteredPickerDialog: View {
     let title: String
@@ -127,37 +167,28 @@ struct CenteredPickerDialog: View {
     }
 
     var body: some View {
-        ZStack {
-            // 半透明遮罩：点空白处即可关闭。
-            // 遮罩与卡片只做淡入淡出，绝不参与缩放 —— 全屏遮罩一旦跟着 scale，
-            // 四边会瞬间露出未被压暗的区域，就是录屏里那一下「闪屏」。
-            Color.black.opacity(0.38)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { onClose() }
-
-            VStack(spacing: 0) {
-                header
-                searchField
-                Divider()
-                optionsGrid
-                Divider()
-                customSection
-            }
-            .frame(maxWidth: 420)
-            .background(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .fill(cardFill)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 20, style: .continuous)
-                    .stroke(cardStroke, lineWidth: 0.5)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-            .shadow(color: Color.black.opacity(0.2), radius: 24, x: 0, y: 10)
-            .padding(.horizontal, 24)
+        VStack(spacing: 0) {
+            header
+            searchField
+            Divider()
+            optionsGrid
+            Divider()
+            customSection
         }
-        .transition(.opacity)
+        .frame(maxWidth: 420)
+        .background(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(cardStroke, lineWidth: 0.5)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        // 阴影调柔：更接近系统卡片的漫反射，减少「贴上去」的硬边感。
+        .shadow(color: Color.black.opacity(0.14), radius: 28, x: 0, y: 8)
+        .padding(.horizontal, 24)
+        .transition(.cardAppear)
     }
 
     private var header: some View {
@@ -311,6 +342,8 @@ struct AddRecordView: View {
     @State private var showSaved = false
     @State private var savedMessage = ""
     @State private var activePicker: PickerKind?
+    /// 系统「减弱动态效果」开启时不播弹簧，符合无障碍约定。
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @FocusState private var amountFocused: Bool
 
@@ -386,7 +419,7 @@ struct AddRecordView: View {
                     PickerEntryButton(title: categoryName,
                                       count: availableCategories.count,
                                       systemImage: "square.grid.2x2") {
-                        activePicker = .category
+                        openPicker(.category)
                     }
                     .compactRow()
                 }
@@ -405,7 +438,7 @@ struct AddRecordView: View {
                     PickerEntryButton(title: methodName,
                                       count: availableMethods.count,
                                       systemImage: type.methodGroup.systemImage) {
-                        activePicker = .method
+                        openPicker(.method)
                     }
                     .compactRow()
                 }
@@ -454,8 +487,12 @@ struct AddRecordView: View {
     }
 
     /// 半透明居中选择弹窗，挂在页面层，不受键盘收起手势干扰。
+    /// 遮罩与卡片是平级的两层，各自 transition：遮罩只淡入淡出，卡片才做缩放浮现。
     private var pickerOverlay: some View {
         ZStack {
+            if activePicker != nil {
+                PickerDimming(onTap: { closePicker() })
+            }
             if let kind = activePicker {
                 switch kind {
                 case .category:
@@ -463,19 +500,31 @@ struct AddRecordView: View {
                         title: type == .expense ? "选择支出项目" : "选择收入项目",
                         options: categoryOptions,
                         selected: $categoryName,
-                        onClose: { activePicker = nil }
+                        onClose: { closePicker() }
                     )
                 case .method:
                     CenteredPickerDialog(
                         title: "选择\(methodTitle)",
                         options: methodOptions,
                         selected: methodBinding,
-                        onClose: { activePicker = nil }
+                        onClose: { closePicker() }
                     )
                 }
             }
         }
-        .animation(.easeInOut(duration: 0.16), value: activePicker != nil)
+    }
+
+    /// 转场必须由 state 变更处的 withAnimation 显式驱动。
+    /// 旧的隐式 .animation(_:value:) 会把整个 ZStack 一起插值，遮罩也被缩放，
+    /// 而且固定时长的 easeInOut 让卡片「啪」地贴上去，缺少系统卡片的减速感。
+    private func openPicker(_ kind: PickerKind) {
+        let anim: Animation? = reduceMotion ? nil : PickerMotion.appear
+        withAnimation(anim) { activePicker = kind }
+    }
+
+    private func closePicker() {
+        let anim: Animation? = reduceMotion ? nil : PickerMotion.disappear
+        withAnimation(anim) { activePicker = nil }
     }
 
     private func setupDefaults() {
