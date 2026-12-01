@@ -24,13 +24,16 @@ struct AddRecordIntent: AppIntent {
     static let title: LocalizedStringResource = "记一笔"
     static let description = IntentDescription("在快捷记账里记录一笔收支，无需打开 App。")
 
-    @Parameter(title: "金额") var amount: Double = 0
-    @Parameter(title: "收支类型") var type: ShortcutRecordType = .expense
-    @Parameter(title: "分类项目") var category: String? = nil
-    @Parameter(title: "支付/收款渠道") var method: String? = nil
-    @Parameter(title: "备注") var note: String? = nil
+    // @Parameter 用「属性包装器自带参数」初始化，不能写成 `= 默认值`：
+    // 那会去调 init(wrappedValue:) 而框架没有提供，编译期直接报 extra argument。
+    // 非 Optional 参数由系统在运行快捷指令时向用户索取，Optional 参数天然为 nil。
+    @Parameter(title: "金额") var amount: Double
+    @Parameter(title: "收支类型") var type: ShortcutRecordType
+    @Parameter(title: "分类项目") var category: String?
+    @Parameter(title: "支付/收款渠道") var method: String?
+    @Parameter(title: "备注") var note: String?
     /// 日期用字符串传，与 URL 参数完全同一套解析（快捷指令里用「格式化日期」动作生成即可）。
-    @Parameter(title: "日期时间") var date: String? = nil
+    @Parameter(title: "日期时间") var date: String?
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
