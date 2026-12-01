@@ -92,10 +92,11 @@ final class DataStore: ObservableObject {
     }
 
     private func persist() {
-        // 写盘前先合并磁盘上「自己还不知道」的记录与分组。
-        // 正常情况下 App Intents 与前台共用 shared 实例，这一步不会有任何变化；
-        // 只有系统另起进程执行 intent 时才会命中，避免整份快照覆盖掉后台刚记的一笔。
-        mergeExternalChanges()
+        // 内存快照是唯一权威：App Intents / URL Scheme / 手动记账都走 shared 实例，
+        // 系统另起进程写入时由 scenePhase active 的 reloadFromDisk() 全量刷回内存。
+        // 早期版本在这里「合并磁盘新增」，但「磁盘有、内存没有」无法区分
+        // 「别的进程新记」和「自己刚删除」——删除后写盘会把刚删的记录捞回来，
+        // 表现为账单删不掉；导入/恢复默认也会被旧分组污染。故不再合并，直接整份写。
         let snapshot = currentSnapshot
         do {
             try SharedStorage.write(snapshot)
@@ -114,26 +115,10 @@ final class DataStore: ObservableObject {
         WidgetBridge.write(WidgetSnapshotBuilder.make(from: snapshot ?? currentSnapshot))
     }
 
-    // MARK: 跨进程写入兜底
+    // MARK: 回前台刷新
 
-    /// 只有系统另起进程执行 App Intent 时才需要：把磁盘上新增的记录与分组并进内存，
-    /// 再整份写回。按 UUID 去重，不会把用户刚删掉的记录「复活」（删除会立刻 persist）。
-    private func mergeExternalChanges() {
-        guard case .success(let disk) = SharedStorage.loadResult() else { return }
-        let knownRecords = Set(records.map { $0.id })
-        let added = disk.records.filter { !knownRecords.contains($0.id) }
-        if !added.isEmpty { records.append(contentsOf: added) }
-        merge(into: &categories, from: disk.categories)
-        merge(into: &paymentMethods, from: disk.paymentMethods)
-        merge(into: &receiptMethods, from: disk.receiptMethods)
-    }
-
-    private func merge<T: Identifiable>(into local: inout [T], from disk: [T]) where T.ID == UUID {
-        let known = Set(local.map { $0.id })
-        local.append(contentsOf: disk.filter { !known.contains($0.id) })
-    }
-
-    /// App 回到前台时，把后台 intent 写入的内容刷进内存并更新 UI / 小组件。
+    /// App 回到前台时，把系统另起进程执行的 intent 写入刷进内存并更新 UI / 小组件。
+    /// 只有这一种情况需要全量读盘：落库本身永远走 shared 实例，不再有第二份内存快照。
     func reloadFromDisk() {
         guard case .success(let disk) = SharedStorage.loadResult() else { return }
         categories = disk.categories
