@@ -11,11 +11,14 @@ struct ShortcutDraft {
     var note: String
     var date: Date?
 
-    /// 缺省的分类 / 渠道按当前分组的第一项补齐，与「记一笔」页 setupDefaults 的行为一致。
+    /// 快捷指令不传分类项目时的固定落账项目：统一记「杂项」。
+    /// 不再兜底到分组第一项（如「餐饮」），避免快捷指令账目悄悄污染分类统计；
+    /// 「杂项」不存在时由 absorbCustomSelections 自动收编创建。
+    static let fallbackCategoryName = "杂项"
+
+    /// 分类缺省固定「杂项」，渠道缺省取对应分组第一项，与「记一笔」页 setupDefaults 一致。
     func resolve(using store: DataStore) -> (category: String, method: String) {
-        let category = trimmed(categoryName)
-            ?? store.categories.first { $0.type == type }?.name
-            ?? ""
+        let category = trimmed(categoryName) ?? Self.fallbackCategoryName
         let method = trimmed(methodName)
             ?? store.methodList(type.methodGroup).first?.name
             ?? ""

@@ -29,8 +29,10 @@ struct AddRecordIntent: AppIntent {
     // 非 Optional 参数由系统在运行快捷指令时向用户索取，Optional 参数天然为 nil。
     @Parameter(title: "金额") var amount: Double
     @Parameter(title: "收支类型") var type: ShortcutRecordType
-    @Parameter(title: "分类项目") var category: String?
-    @Parameter(title: "支付/收款渠道") var method: String?
+    // optionsProvider 让参数在快捷指令里点开即选（从账本动态拉取），选一次即固定，
+    // 不再是手输文本框。用户不选时由 ShortcutDraft 落到固定项目「杂项」。
+    @Parameter(title: "分类项目", optionsProvider: CategoryOptionsProvider()) var category: String?
+    @Parameter(title: "支付/收款渠道", optionsProvider: MethodOptionsProvider()) var method: String?
     @Parameter(title: "备注") var note: String?
     /// 日期用字符串传，与 URL 参数完全同一套解析（快捷指令里用「格式化日期」动作生成即可）。
     @Parameter(title: "日期时间") var date: String?
@@ -70,5 +72,27 @@ struct LedgerShortcuts: AppShortcutsProvider {
             shortTitle: "记一笔",
             systemImageName: "plus.circle"
         )
+    }
+}
+
+// MARK: - 参数动态选项
+
+/// 分类项目选项：编辑快捷指令时从账本动态拉取，点开即选、选一次即固定，
+/// 不再是手输文本框。支出、收入两组都列出：快捷指令里没出现的分组
+/// 不提供过滤入口（DynamicOptionsProvider 不感知其他参数值），
+/// 用户选什么就记什么，账本里没有的新名称也会被收编进对应分组。
+struct CategoryOptionsProvider: DynamicOptionsProvider {
+    func results() async throws -> [String] {
+        let all = DataStore.shared.categories
+        return (all.filter { $0.type == .expense } + all.filter { $0.type == .income })
+            .map { $0.name }
+    }
+}
+
+/// 渠道选项：支付方式与收款方式合并列出，选一次即固定。
+struct MethodOptionsProvider: DynamicOptionsProvider {
+    func results() async throws -> [String] {
+        DataStore.shared.methodList(.payment).map { $0.name }
+            + DataStore.shared.methodList(.receipt).map { $0.name }
     }
 }
