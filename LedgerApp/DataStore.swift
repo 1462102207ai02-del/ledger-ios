@@ -3,6 +3,10 @@ import Combine
 import WidgetKit
 
 final class DataStore: ObservableObject {
+    /// App Intents / URL Scheme 与前台共用同一个实例：
+    /// intent 在主 App 进程内后台运行时直接复用这份内存账本，天然没有并发覆盖问题。
+    static let shared = DataStore()
+
     @Published var categories: [Category]
     @Published var paymentMethods: [PaymentMethod]
     @Published var receiptMethods: [PaymentMethod]
@@ -88,6 +92,10 @@ final class DataStore: ObservableObject {
     }
 
     private func persist() {
+        // 写盘前先合并磁盘上「自己还不知道」的记录与分组。
+        // 正常情况下 App Intents 与前台共用 shared 实例，这一步不会有任何变化；
+        // 只有系统另起进程执行 intent 时才会命中，避免整份快照覆盖掉后台刚记的一笔。
+        mergeExternalChanges()
         let snapshot = currentSnapshot
         do {
             try SharedStorage.write(snapshot)
@@ -104,6 +112,35 @@ final class DataStore: ObservableObject {
 
     private func pushWidgetSnapshot(from snapshot: AppData? = nil) {
         WidgetBridge.write(WidgetSnapshotBuilder.make(from: snapshot ?? currentSnapshot))
+    }
+
+    // MARK: 跨进程写入兜底
+
+    /// 只有系统另起进程执行 App Intent 时才需要：把磁盘上新增的记录与分组并进内存，
+    /// 再整份写回。按 UUID 去重，不会把用户刚删掉的记录「复活」（删除会立刻 persist）。
+    private func mergeExternalChanges() {
+        guard case .success(let disk) = SharedStorage.loadResult() else { return }
+        let knownRecords = Set(records.map { $0.id })
+        let added = disk.records.filter { !knownRecords.contains($0.id) }
+        if !added.isEmpty { records.append(contentsOf: added) }
+        merge(into: &categories, from: disk.categories)
+        merge(into: &paymentMethods, from: disk.paymentMethods)
+        merge(into: &receiptMethods, from: disk.receiptMethods)
+    }
+
+    private func merge<T: Identifiable>(into local: inout [T], from disk: [T]) where T.ID == UUID {
+        let known = Set(local.map { $0.id })
+        local.append(contentsOf: disk.filter { !known.contains($0.id) })
+    }
+
+    /// App 回到前台时，把后台 intent 写入的内容刷进内存并更新 UI / 小组件。
+    func reloadFromDisk() {
+        guard case .success(let disk) = SharedStorage.loadResult() else { return }
+        categories = disk.categories
+        paymentMethods = disk.paymentMethods
+        receiptMethods = Self.migratedReceiptMethods(from: disk)
+        records = disk.records
+        pushWidgetSnapshot()
     }
 
     // MARK: 记录

@@ -326,6 +326,10 @@ struct AddRecordView: View {
 
     /// 由 ContentView 传入：小组件跳转时递增，用于自动聚焦金额。
     let focusToken: Int
+    /// 外部入口（ledger://add?...）带来的预填草稿；nil 表示没有外部参数。
+    var draft: ShortcutDraft? = nil
+    var draftToken: Int = 0
+    @State private var appliedDraftToken = 0
 
     /// 表单草稿用 SceneStorage 而不是普通 @State。
     /// iOS 15 下键盘弹出 / TabView 重排会重建视图层级，@State 可能被重置成初始值，
@@ -475,9 +479,11 @@ struct AddRecordView: View {
             .navigationTitle("记一笔")
             .onAppear {
                 setupDefaults()
+                applyDraftIfNeeded()
                 if focusToken > 0 { amountFocused = true }
             }
             .onChange(of: focusToken) { _ in amountFocused = true }
+            .onChange(of: draftToken) { _ in applyDraftIfNeeded() }
             .alert(isPresented: $showSaved) {
                 Alert(title: Text("已保存"),
                       message: Text(savedMessage),
@@ -526,6 +532,26 @@ struct AddRecordView: View {
     private func closePicker() {
         let anim: Animation? = reduceMotion ? nil : PickerMotion.disappear
         withAnimation(anim) { activePicker = nil }
+    }
+
+    /// URL Scheme 参数只做「预填」，不直接落库：用户还能在页面上确认/修改后点保存。
+    /// 后台静默写入是 App Intents 那条主路径的职责，两条入口不重复记账。
+    private func applyDraftIfNeeded() {
+        guard draftToken > 0, appliedDraftToken != draftToken, let draft else { return }
+        appliedDraftToken = draftToken
+        // 直接赋值 typeRaw，不走 typeBinding 的 setter，避免把项目重置成第一项。
+        typeRaw = draft.type.rawValue
+        if let c = draft.categoryName?.trimmingCharacters(in: .whitespacesAndNewlines), !c.isEmpty {
+            categoryName = c
+        }
+        if let m = draft.methodName?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty {
+            if draft.type == .expense { paymentName = m } else { receiptName = m }
+        }
+        amountText = draft.amount.truncatingRemainder(dividingBy: 1) == 0
+            ? String(format: "%.0f", draft.amount)
+            : String(format: "%.2f", draft.amount)
+        note = draft.note
+        date = draft.date ?? Date()
     }
 
     private func setupDefaults() {

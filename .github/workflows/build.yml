@@ -35,7 +35,7 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             build
 
-      # 代码完全相同，只产出两种签名形态（桌面仍交付三个包）：
+      # 代码完全相同，只产出两种签名形态（桌面按约定只交付两个包）：
       #   LedgerApp.ipa       —— 带 App Group 授权，给 TrollStore 直装，小组件走共享容器
       #   LedgerApp-clean.ipa —— 干净 ad-hoc 签名，作为 p12/全能签重签包的派生基准
       #
