@@ -7,10 +7,20 @@ enum AppTab: Int {
     case settings = 3
 }
 
-/// 主屏长按快捷菜单（Home Screen Quick Actions）的 type 常量。
+/// 主屏长按快捷菜单（Home Screen Quick Actions）的 type 常量与接收暂存。
 /// 与 Info.plist 的 UIApplicationShortcutItems 里声明的字符串保持一致。
 enum QuickActions {
     static let addRecord = "com.mazexin.Bookkeeping.add"
+    /// AppDelegate 收到快捷项后暂存；ContentView 在 onAppear / scenePhase active 时消费。
+    static var pending: String?
+
+    static func enqueue(_ type: String) { pending = type }
+
+    static func consumeAddRecord() -> Bool {
+        guard pending == addRecord else { return false }
+        pending = nil
+        return true
+    }
 }
 
 struct ContentView: View {
@@ -71,12 +81,10 @@ struct ContentView: View {
     }
 
     /// 长按图标 → 「记一笔」：与小组件点进来同一行为 —— 切到记一笔页并聚焦金额。
-    /// 系统把快捷项挂在 UIApplication.shared.shortcutItem 上，读完即清，
-    /// 冷启动时该项在场景变 active 前就已就位，onAppear / onChange 两个入口任一命中即可。
+    /// 快捷项由 AppDelegate 的两个回调接收（冷启动 launchOptions / 热启动 performActionFor），
+    /// 暂存到 QuickActions.pending，这里在 onAppear 或场景变 active 时消费一次即清。
     private func consumeQuickActionIfNeeded() {
-        guard let item = UIApplication.shared.shortcutItem,
-              item.type == QuickActions.addRecord else { return }
-        UIApplication.shared.shortcutItem = nil
+        guard QuickActions.consumeAddRecord() else { return }
         selection = .add
         addFocusToken += 1
     }
