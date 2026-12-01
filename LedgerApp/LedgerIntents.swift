@@ -29,9 +29,11 @@ struct AddRecordIntent: AppIntent {
     // 非 Optional 参数由系统在运行快捷指令时向用户索取，Optional 参数天然为 nil。
     @Parameter(title: "金额") var amount: Double
     @Parameter(title: "收支类型") var type: ShortcutRecordType
-    // optionsProvider 让参数在快捷指令里点开即选（从账本动态拉取），选一次即固定，
-    // 不再是手输文本框。用户不选时由 ShortcutDraft 落到固定项目「杂项」。
-    @Parameter(title: "分类项目", optionsProvider: CategoryOptionsProvider()) var category: String?
+    // 分类/渠道在「编辑快捷指令」时点开即选（从账本动态拉取），选一次即固定。
+    // 分类带默认值「杂项」：直接运行（点动作 / Siri 短语）时系统只索取无默认的必填项，
+    // 不会追问分类，落账固定「杂项」；想固定别的项目，在编辑动作时选一次即可。
+    // 渠道保持 Optional：不追问，缺省取对应分组第一项（与记一笔页一致）。
+    @Parameter(title: "分类项目", default: "杂项", optionsProvider: CategoryOptionsProvider()) var category: String
     @Parameter(title: "支付/收款渠道", optionsProvider: MethodOptionsProvider()) var method: String?
     @Parameter(title: "备注") var note: String?
     /// 日期用字符串传，与 URL 参数完全同一套解析（快捷指令里用「格式化日期」动作生成即可）。
